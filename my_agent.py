@@ -1,231 +1,201 @@
-from agent import Agent
 from oxono import Game
- 
- 
+from agent import Agent
+
 class MyAgent(Agent):
- 
+
     def __init__(self, player):
         super().__init__(player)
-        self.max_depth = 2
- 
+        self.max_depth = 2  # Changed for comparision
+
+
     def act(self, state, remaining_time):
-        """
-        run a search Alpha-Beta from the current state
-        return the best action found
-        """
-        
-        best_action = self._alpha_beta_search(state)
-        return best_action
- 
- 
-    def _alpha_beta_search(self, state):
-        """
-        run the search  from the root  ansd return the best action found
-        
-        """
-        
-        alpha = float('-inf') # best score for us 
-        beta = float('+inf') # best score for the opponent
- 
-        best_value = float('-inf')
-        best_action = None
- 
+       
         actions = Game.actions(state)
  
         if not actions:
             return None
  
-        # for each action, we watch what the opponent can do 
+        # If we can win in one move, take it without searching.
         for action in actions:
-            child_state = state.copy()
-            Game.apply(child_state, action)
+            test_state = state.copy()
+            Game.apply(test_state, action)
+            if Game.is_terminal(test_state):
+                utility = Game.utility(test_state, self.player)
+                if utility == 1:
+                    return action
  
-            if child_state.current_player == self.player:
-                value = self._max_value(child_state, alpha, beta, self.max_depth - 1)
-            else:
-                value = self._min_value(child_state, alpha, beta, self.max_depth - 1)
+        # Alpha-Beta search 
+        best_action = None
+        best_score = -float("inf")
+        alpha = -float("inf")
+        beta = float("inf")
  
-            if value > best_value:
-                best_value = value
+        for action in actions:
+            new_state = state.copy()
+            Game.apply(new_state, action)
+ 
+            score = self.alphabeta(new_state, self.max_depth - 1, alpha, beta)
+ 
+            if score > best_score:
+                best_score = score
                 best_action = action
  
-            
-            alpha = max(alpha, best_value)
- 
-        if best_action is None:
-            best_action = actions[0]
+            alpha = max(alpha, best_score)
  
         return best_action
- 
-   
-    def _max_value(self, state, alpha, beta, depth):
-        """
-        Return the best action for us 
-        """
-        
-        if Game.is_terminal(state):
-            
-            return Game.utility(state, self.player) * 10000
- 
-        if depth == 0:
-            return self._evaluate(state)
- 
-        value = float('-inf')
- 
-        for action in Game.actions(state):
-            child_state = state.copy()
-            Game.apply(child_state, action)
- 
-            if child_state.current_player == self.player:
-                
-                child_value = self._max_value(child_state, alpha, beta, depth - 1)
-            else:
-                
-                child_value = self._min_value(child_state, alpha, beta, depth - 1)
- 
-            value = max(value, child_value)
- 
-            if value >= beta:
-                return value
- 
-            alpha = max(alpha, value)
- 
-        return value
- 
-    def _min_value(self, state, alpha, beta, depth):
-        """
-        Return the best action for the opponent 
-        """
-        if Game.is_terminal(state):
-            return Game.utility(state, self.player) * 10000
- 
-        if depth == 0:
-            return self._evaluate(state)
- 
-        value = float('+inf')
- 
-        for action in Game.actions(state):
-            child_state = state.copy()
-            Game.apply(child_state, action)
- 
-            if child_state.current_player == self.player:
-                child_value = self._max_value(child_state, alpha, beta, depth - 1)
-            else:
-                child_value = self._min_value(child_state, alpha, beta, depth - 1)
- 
-            value = min(value, child_value)
 
-            if value <= alpha:
-                return value
- 
-            beta = min(beta, value)
- 
-        return value
- 
- 
-    def _evaluate(self, state):
-        """
-        Iterate every lines of 4 consecutive cases et for each we look if this is for us or for the opponent
+
+    
+    def alphabeta(self, state, depth, alpha, beta):
         
-        """
+        if Game.is_terminal(state):
+            return self.terminal_score(state)
+ 
+        if depth == 0:
+            return self.evaluate(state)
+ 
+        actions = Game.actions(state)
+ 
+        # Maximizing: our turn
+        if Game.to_move(state) == self.player:
+            best_value = -float("inf")
+            for action in actions:
+                next_state = state.copy()
+                Game.apply(next_state, action)
+                value = self.alphabeta(next_state, depth - 1, alpha, beta)
+                best_value = max(best_value, value)
+                alpha = max(alpha, best_value)
+                if beta <= alpha:
+                    break  # Beta cutoff: opponent won't allow this branch
+            return best_value
+ 
+        # Minimizing: opponent's turn
+        else:
+            best_value = float("inf")
+            for action in actions:
+                next_state = state.copy()
+                Game.apply(next_state, action)
+                value = self.alphabeta(next_state, depth - 1, alpha, beta)
+                best_value = min(best_value, value)
+                beta = min(beta, best_value)
+                if beta <= alpha:
+                    break  # Alpha cutoff: we won't allow this branch
+            return best_value
+
+
+    
+
+    def terminal_score(self, state):
+        utility = Game.utility(state, self.player)
+        if utility == 1:
+            return 100000
+        elif utility == -1:
+            return -100000
+        return 0
+
+
+    def evaluate(self, state):
+        
         score = 0
-        board = state.board
-        opponent = 1 - self.player
+        all_lines = self.get_all_lines_of_4(state)
  
-        # horizontal lines
-        for r in range(6):
-            for c in range(3):  
-                window = [board[r][c + i] for i in range(4)]
-                score += self._score_window(window, opponent)
+        for line in all_lines:
+            # Color-based
+            score += self.evaluate_line_for_color(line, self.player)
+            score -= self.evaluate_line_for_color(line, 1 - self.player)
  
-        # vertical lines
-        for c in range(6):
-            for r in range(3):
-                window = [board[r + i][c] for i in range(4)]
-                score += self._score_window(window, opponent)
+            # Symbol-based: score lines from our perspective only.
+            score += self.evaluate_line_for_symbol(line, self.player)
+            score -= self.evaluate_line_for_symbol(line, 1 - self.player)
  
         return score
- 
-    def _score_window(self, window, opponent):
-        """
-        check by color and by symbol 
-        """
 
-        #symbol
-        my_color = 0      
-        opp_color = 0    
- 
-        my_x = 0
-        my_o = 0
-        opp_x = 0
-        opp_o = 0
- 
-        for cell in window:
-            if cell is None:
-                continue
-            symbol, color = cell
-            if color == self.player:
-                my_color += 1
-                if symbol == 'x':
-                    my_x += 1
-                else:
-                    my_o += 1
-            else:
-                opp_color += 1
-                if symbol == 'x':
-                    opp_x += 1
-                else:
-                    opp_o += 1
- 
-        score = 0
- 
-       #color
-        if opp_color == 0 and my_color > 0:
-            
-            if my_color == 3:
-                score += 50
-            elif my_color == 2:
-                score += 5
-            elif my_color == 1:
-                score += 1
-        
-        if my_color == 0 and opp_color > 0:
-            if opp_color == 3:
-                score -= 50
-            elif opp_color == 2:
-                score -= 5
-            elif opp_color == 1:
-                score -= 1
- 
+
+    def get_all_lines_of_4(self, state):
        
-        total_x = my_x + opp_x
-        total_o = my_o + opp_o
+        board = state.board
+        lines = []
  
-        if total_o == 0 and total_x > 0:
-          
-            if my_x > opp_x:
-                if total_x == 3:
-                    score += 20
-                elif total_x == 2:
-                    score += 2
-            elif opp_x > my_x:
-                if total_x == 3:
-                    score -= 20
-                elif total_x == 2:
-                    score -= 2
+        # Horizontal 
+        for row in range(6):
+            for start_col in range(3):
+                lines.append([board[row][start_col + i] for i in range(4)])
  
+        # Vertical 
+        for col in range(6):
+            for start_row in range(3):
+                lines.append([board[start_row + i][col] for i in range(4)])
+ 
+        return lines
+
+
+    def evaluate_line_for_color(self, line, player):
         
-        if total_x == 0 and total_o > 0:
-            if my_o > opp_o:
-                if total_o == 3:
-                    score += 20
-                elif total_o == 2:
-                    score += 2
-            elif opp_o > my_o:
-                if total_o == 3:
-                    score -= 20
-                elif total_o == 2:
-                    score -= 2
+        my_count = 0
+        opponent_count = 0
+        empty_count = 0
+ 
+        for cell in line:
+            if cell is None:
+                empty_count += 1
+            else:
+                _, owner = cell
+                if owner == player:
+                    my_count += 1
+                else:
+                    opponent_count += 1
+ 
+        # Mixed line: neither player can complete it for color
+        if my_count > 0 and opponent_count > 0:
+            return 0
+ 
+        if my_count == 4:
+            return 1000
+        if my_count == 3 and empty_count == 1:
+            return 50
+        if my_count == 2 and empty_count == 2:
+            return 10
+        if my_count == 1 and empty_count == 3:
+            return 1
+ 
+        return 0
+
+    def evaluate_line_for_symbol(self, line, player):
+ 
+        score = 0
+        for symbol in ('x', 'o'):
+            same_symbol_count = 0
+            player_symbol_count = 0
+            other_symbol_count = 0
+            empty_count = 0
+ 
+            for cell in line:
+                if cell is None:
+                    empty_count += 1
+                else:
+                    cell_symbol, owner = cell
+                    if cell_symbol == symbol:
+                        same_symbol_count += 1
+                        if owner == player:
+                            player_symbol_count += 1
+                    else:
+                        other_symbol_count += 1
+ 
+            # Line is blocked if both symbols appear
+            if same_symbol_count > 0 and other_symbol_count > 0:
+                continue
+ 
+            # Only score if this player owns at least half the filled cells
+            if same_symbol_count == 0 or player_symbol_count < same_symbol_count / 2:
+                continue
+ 
+            if same_symbol_count == 4:
+                score += 1000
+            elif same_symbol_count == 3 and empty_count == 1:
+                score += 50
+            elif same_symbol_count == 2 and empty_count == 2:
+                score += 10
+            elif same_symbol_count == 1 and empty_count == 3:
+                score += 1
  
         return score
- 
