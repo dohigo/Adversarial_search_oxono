@@ -5,7 +5,7 @@ class MyAgent(Agent):
 
     def __init__(self, player):
         super().__init__(player)
-        self.max_depth = 2  # Changed for comparision
+        self.max_depth = 4  # Changed for comparision
 
 
     def act(self, state, remaining_time):
@@ -25,15 +25,16 @@ class MyAgent(Agent):
                     return action
  
         # Alpha-Beta search 
-        best_action = None
+        best_action = action[0]
         best_score = -float("inf")
         alpha = -float("inf")
         beta = float("inf")
+
+        sorted_actions = self.order_moves(state, actions)
  
-        for action in actions:
+        for action in sorted_actions:
             new_state = state.copy()
             Game.apply(new_state, action)
- 
             score = self.alphabeta(new_state, self.max_depth - 1, alpha, beta)
  
             if score > best_score:
@@ -53,13 +54,14 @@ class MyAgent(Agent):
  
         if depth == 0:
             return self.evaluate(state)
- 
+
         actions = Game.actions(state)
+        sorted_actions = self.order_moves(state, actions) 
  
         # Maximizing: our turn
         if Game.to_move(state) == self.player:
             best_value = -float("inf")
-            for action in actions:
+            for action in sorted_actions:
                 next_state = state.copy()
                 Game.apply(next_state, action)
                 value = self.alphabeta(next_state, depth - 1, alpha, beta)
@@ -72,7 +74,7 @@ class MyAgent(Agent):
         # Minimizing: opponent's turn
         else:
             best_value = float("inf")
-            for action in actions:
+            for action in sorted_actions:
                 next_state = state.copy()
                 Game.apply(next_state, action)
                 value = self.alphabeta(next_state, depth - 1, alpha, beta)
@@ -81,6 +83,42 @@ class MyAgent(Agent):
                 if beta <= alpha:
                     break  # Alpha cutoff: we won't allow this branch
             return best_value
+        
+
+    def order_moves(self, state, actions):
+        """
+        Sort the actions from most promising to least promising
+        
+        """
+        board = state.board
+        scored_actions = []
+ 
+        for action in actions:
+            totem, totem_pos, piece_pos = action
+            pr, pc = piece_pos
+            move_score = 0
+ 
+            # The central squares participate in more than 4 lines
+            center_dist = abs(pr - 2.5) + abs(pc - 2.5)
+            move_score += (5 - center_dist)
+ 
+            
+            # Placing pieces next to our own : we build an alignment
+            # Placing pieces next to our opponent pieces : we  block them
+            for dr, dc in [(1, 0), (-1, 0), (0, 1), (0, -1)]:
+                nr, nc = pr + dr, pc + dc
+                if 0 <= nr < 6 and 0 <= nc < 6 and board[nr][nc] is not None:
+                    _, color = board[nr][nc]
+                    if color == self.player:
+                        move_score += 3  
+                    else:
+                        move_score += 2  
+ 
+            scored_actions.append((move_score, action))
+ 
+        
+        scored_actions.sort(key=lambda x: x[0], reverse=True)
+        return [action for _, action in scored_actions]
 
 
     
@@ -95,7 +133,9 @@ class MyAgent(Agent):
 
 
     def evaluate(self, state):
-        
+        """
+        Go through the 36 windows of 4 squares on the board  and evaluate each one by color and symbol
+        """
         score = 0
         all_lines = self.get_all_lines_of_4(state)
  
